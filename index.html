@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'; worker-src 'self'; form-action 'none'; base-uri 'none'">
 <title>Change the date on a PO</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d49c7'/%3E%3Cpath d='M7 9h18v16H7z' fill='%23fff'/%3E%3Cpath d='M7 14h18v5H7z' fill='%23ffdd55'/%3E%3C/svg%3E">
 <style>
@@ -52,6 +52,10 @@ main{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,
 .days button{height:44px;padding:0;border-radius:8px;background:#fff;font-weight:400}
 .days button:hover{background:#dfe6fb}
 .days button[aria-pressed=true]{background:var(--blue);color:#fff;font-weight:700}
+.late{margin-top:10px;padding:12px 16px;border-radius:10px;background:#fdecea;color:#8c1d18}
+.many .late{grid-column:1/-1;margin-top:0}
+.many .late b{display:inline;font-size:inherit}
+.pick.past{border-color:#b3261e}
 .go{width:100%;min-height:72px;background:var(--blue);color:#fff;font-size:22px}
 .go:disabled{background:#e1e5ea;color:#56626f;cursor:default}
 .go:not(:disabled):hover{background:var(--deep)}
@@ -104,6 +108,7 @@ main{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,
     <button type="button" class="go" id="another">Do another PO</button>
     <button type="button" class="link" id="again">Download it again</button>
   </div>
+  <p class="soft" id="offline" hidden>Saved on this device. This page also opens without internet.</p>
 </section>
 
 <section class="view" aria-label="Preview of the change"><div class="stick">
@@ -365,6 +370,8 @@ const Engine = (() => {
   const arrow = (d) => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>';
   const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
+  const isPast = (v) => { const t = new Date(); return new Date(+v.slice(6), +v.slice(3, 5) - 1, +v.slice(0, 2)) < new Date(t.getFullYear(), t.getMonth(), t.getDate()); };
+
   const blank = () => ({ bytes: null, name: '', pages: [], dates: {}, active: 0, open: null, month: null, out: null });
   let s = blank(), turn = 0;
   const found = () => s.pages.filter((p) => p.found);
@@ -417,13 +424,15 @@ const Engine = (() => {
   }
 
   function dateRow(p, i) {
-    const v = s.dates[i], row = el('div', { className: 'row' });
+    const v = s.dates[i], past = !!v && isPast(v), row = el('div', { className: 'row' });
     if (many()) row.append(el('div', {}, el('b', { textContent: p.po || 'PO number not found' }), el('small', { textContent: 'Page ' + (i + 1) + ', now ' + p.oldDate })));
-    const b = el('button', { type: 'button', id: 'pick' + i, className: 'pick' + (v ? ' set' : ''), innerHTML: '<span></span>' + ICON, onclick: () => toggle(i) });
+    const b = el('button', { type: 'button', id: 'pick' + i, className: 'pick' + (v ? ' set' : '') + (past ? ' past' : ''), innerHTML: '<span></span>' + ICON, onclick: () => toggle(i) });
     b.firstChild.textContent = v || 'Choose a date';
     b.setAttribute('aria-expanded', s.open === i); b.setAttribute('aria-haspopup', 'dialog');
     b.setAttribute('aria-label', 'New Ex Works date' + (p && p.po ? ' for ' + p.po : '') + ': ' + (v || 'not chosen'));
-    row.append(b); if (s.open === i) row.append(calendar(i));
+    row.append(b);
+    if (past) { b.setAttribute('aria-describedby', 'late' + i); row.append(el('div', { className: 'late', id: 'late' + i }, el('b', { textContent: v + ' is in the past.' }), ' Check that this is the right date.')); }
+    if (s.open === i) row.append(calendar(i));
     return row;
   }
 
@@ -481,6 +490,11 @@ const Engine = (() => {
   document.addEventListener('pointerdown', (e) => { if (s.open !== null && !e.target.closest('.row')) { s.open = null; draw(); } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && s.open !== null) { const i = s.open; s.open = null; draw('pick' + i); } });
   draw();
+
+  // keep a copy of this page on the device so it opens without internet
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => { $('offline').hidden = false; }).catch(() => {});
+  }
 }
 </script>
 </body>
